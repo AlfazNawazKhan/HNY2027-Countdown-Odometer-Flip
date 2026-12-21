@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Happy New Year 2027</title>
+    
+    <!-- Google Font: Monospace/Tech feel -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #0a0a0a;
+            --card-bg: #1a1a1a;
+            --text-color: #f0f0f0;
+            --accent-glow: rgba(255, 255, 255, 0.1);
+            --digit-size: clamp(4rem, 15vw, 12rem);
+            --anim-duration: 0.8s;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Share Tech Mono', monospace;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            perspective: 1000px; /* Essential for 3D flip */
+        }
+
+        /* Canvas Overlay for Particles */
+        #particle-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Main Container */
+        .odometer-container {
+            display: flex;
+            gap: 1rem;
+            z-index: 5;
+            padding: 2rem;
+        }
+
+        /* Individual Digit Card */
+        .digit-card {
+            position: relative;
+            width: calc(var(--digit-size) * 0.6);
+            height: var(--digit-size);
+            background: var(--card-bg);
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transform-style: preserve-3d;
+        }
+
+        /* Common styles for upper/lower faces */
+        .face {
+            position: absolute;
+            width: 100%;
+            height: 50%;
+            overflow: hidden;
+            background: var(--card-bg);
+            display: flex;
+            justify-content: center;
+            backface-visibility: hidden;
+            border: 1px solid #222;
+        }
+
+        .face span {
+            font-size: var(--digit-size);
+            line-height: var(--digit-size); /* Critical for alignment */
+            font-weight: bold;
+            color: var(--text-color);
+            display: block;
+        }
+
+        /* Top Half (Static Background & Flipping Front) */
+        .upper {
+            top: 0;
+            border-bottom: 1px solid #000;
+            border-radius: 8px 8px 0 0;
+            align-items: flex-end; /* Align text to bottom edge */
+        }
+        
+        .upper span { transform: translateY(50%); }
+
+        /* Bottom Half (Static Background & Flipping Back) */
+        .lower {
+            bottom: 0;
+            border-top: 1px solid #333;
+            border-radius: 0 0 8px 8px;
+            align-items: flex-start; /* Align text to top edge */
+        }
+
+        .lower span { transform: translateY(-50%); }
+
+        /* --- Animation Layers --- */
+        
+        /* 1. Static Upper (Shows NEW number, revealed after flip) */
+        .upper-static { z-index: 1; }
+        
+        /* 2. Static Lower (Shows OLD number, covered by flip) */
+        .lower-static { z-index: 1; }
+
+        /* 3. Flipper Upper (Starts showing OLD, flips away) */
+        .upper-flip {
+            z-index: 3;
+            transform-origin: bottom;
+            animation: flipDown var(--anim-duration) ease-in forwards;
+        }
+
+        /* 4. Flipper Lower (Starts hidden, flips in to show NEW) */
+        .lower-flip {
+            z-index: 2;
+            transform-origin: top;
+            transform: rotateX(90deg);
+            animation: flipUp var(--anim-duration) ease-out var(--anim-duration) forwards;
+        }
+
+        @keyframes flipDown {
+            0% { transform: rotateX(0deg); }
+            100% { transform: rotateX(-90deg); }
+        }
+
+        @keyframes flipUp {
+            0% { transform: rotateX(90deg); }
+            100% { transform: rotateX(0deg); }
+        }
+
+        /* Message Reveal */
+        .message {
+            margin-top: 3rem;
+            font-size: 1.5rem;
+            letter-spacing: 0.3em;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 1.5s ease;
+            z-index: 5;
+            text-transform: uppercase;
+        }
+
+        .message.visible {
+            opacity: 1;
+            transform: translateY(0);
+            text-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        /* Subtle grain overlay for texture */
+        .grain {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E");
+            pointer-events: none;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="grain"></div>
+    <canvas id="particle-canvas"></canvas>
+
+    <div class="odometer-container" id="odometer">
+        <!-- Digits injected via JS -->
+    </div>
+
+    <div class="message" id="message">Happy New Year</div>
+
+    <script>
+        /**
+         * CONFIGURATION
+         */
+        const START_YEAR = "2026";
+        const END_YEAR = "2027";
+        const FLIP_DELAY_MS = 2000; // Time before flip starts
+        
+        /**
+         * ODOMETER LOGIC
+         */
+        class FlipDigit {
+            constructor(container, initialValue) {
+                this.container = container;
+                this.currentValue = initialValue;
+                this.element = document.createElement('div');
+                this.element.className = 'digit-card';
+                this.render(initialValue, initialValue);
+                this.container.appendChild(this.element);
+            }
+
+            render(topVal, bottomVal) {
+                // Structure:
+                // 1. Upper Static (Next Value - Revealed)
+                // 2. Lower Static (Current Value - Base)
+                // 3. Upper Flip (Current Value - Flips Down)
+                // 4. Lower Flip (Next Value - Flips Up)
+                
+                this.element.innerHTML = `
+                    <div class="face upper upper-static"><span>${topVal}</span></div>
+                    <div class="face lower lower-static"><span>${bottomVal}</span></div>
+                    <div class="face upper upper-flip"><span>${bottomVal}</span></div>
+                    <div class="face lower lower-flip"><span>${topVal}</span></div>
+                `;
+            }
+
+            update(newValue) {
+                if (newValue === this.currentValue) return;
+                
+                // Trigger reflow to restart animations if needed, 
+                // but here we just rebuild the DOM structure for the flip
+                this.render(newValue, this.currentValue);
+                this.currentValue = newValue;
+            }
+        }
+
+        class Odometer {
+            constructor(elementId, startStr) {
+                this.container = document.getElementById(elementId);
+                this.digits = [];
+                
+                startStr.split('').forEach(char => {
+                    this.digits.push(new FlipDigit(this.container, char));
+                });
+            }
+
+            setYear(yearStr) {
+                const chars = yearStr.split('');
+                this.digits.forEach((digit, index) => {
+                    digit.update(chars[index]);
+                });
+            }
+        }
+
+        /**
+         * PARTICLE SYSTEM (Canvas)
+         */
+        class ParticleSystem {
+            constructor() {
+                this.canvas = document.getElementById('particle-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.particles = [];
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                this.animate();
+            }
+
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            }
+
+            explode(x, y) {
+                const count = 80;
+                for (let i = 0; i < count; i++) {
+                    this.particles.push({
+                        x: x,
+                        y: y,
+                        vx: (Math.random() - 0.5) * 15,
+                        vy: (Math.random() - 0.5) * 15,
+                        life: 1.0,
+                        decay: Math.random() * 0.02 + 0.01,
+                        color: `hsl(${Math.random() * 60 + 30}, 100%, 70%)`, // Gold/White hues
+                        size: Math.random() * 3 + 1
+                    });
+                }
+            }
+
+            animate() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.1; // Gravity
+                    p.vx *= 0.98; // Friction
+                    p.life -= p.decay;
+
+                    if (p.life <= 0) {
+                        this.particles.splice(i, 1);
+                        continue;
+                    }
+
+                    this.ctx.globalAlpha = p.life;
+                    this.ctx.fillStyle = p.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    this.ctx.fill();
+                }
+                
+                requestAnimationFrame(() => this.animate());
+            }
+        }
+
+        /**
+         * INITIALIZATION
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            const odometer = new Odometer('odometer', START_YEAR);
+            const particles = new ParticleSystem();
+            const message = document.getElementById('message');
+
+            setTimeout(() => {
+                // 1. Trigger the Flip
+                odometer.setYear(END_YEAR);
+
+                // 2. Calculate center of screen for particle burst
+                const rect = document.getElementById('odometer').getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+
+                // 3. Delay particles slightly to sync with the "click" of the flip
+                setTimeout(() => {
+                    particles.explode(centerX, centerY);
+                    // Secondary bursts for richness
+                    setTimeout(() => particles.explode(centerX - 100, centerY), 100);
+                    setTimeout(() => particles.explode(centerX + 100, centerY), 150);
+                    
+                    message.classList.add('visible');
+                }, 800); // Syncs with CSS animation duration
+
+            }, FLIP_DELAY_MS);
+        });
+    </script>
+</body>
+</html>
